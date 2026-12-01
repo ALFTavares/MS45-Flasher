@@ -87,6 +87,14 @@ namespace MS45_Flasher
             RefreshButtons();
             if (showActivity)
                 ShowActivity();
+            //Operations that talk to the DME (the ones with showActivity) get the cable's latency timer at 1 ms for their
+            //duration only; the old value is put back afterwards for other programs that use the same cable
+            LatencyTimer latency = showActivity ? LatencyTimer.Apply(Global.Port) : null;
+            if (latency?.Message != null)
+            {
+                Console.Error.WriteLine(latency.Message);
+                SetStatus(latency.Message);
+            }
             try
             {
                 await action();
@@ -99,6 +107,7 @@ namespace MS45_Flasher
             }
             finally
             {
+                latency?.Dispose();
                 _busy = false;
                 StopActivity();
                 RefreshButtons();
@@ -360,7 +369,7 @@ namespace MS45_Flasher
                 //A failed or short read must never be offered for saving: it would look like a complete backup
                 if (memoryDump == null || (full && mpcDump == null))
                 {
-                    SetStatus("Read failed -- nothing was saved. Check the cable and ignition, then try again");
+                    SetStatus("Read failed -- nothing was saved. Check the cable and ignition, and that the cable's USB latency timer is 1 ms, then try again");
                     return;
                 }
 
@@ -398,12 +407,21 @@ namespace MS45_Flasher
 
             foreach (var chunk in FlashProtocol.PlanReadChunks(start, end))
             {
-                if (!ExecuteJob(ediabas, "speicher_lesen_ascii", FlashProtocol.BuildReadArgument(MemSegment, chunk.Start, chunk.Length)))
+                //Reads change nothing on the DME, so a chunk lost to line noise (EDIABAS_IFH_0003) is simply asked for again
+                byte[] data = null;
+                for (int attempt = 1; attempt <= FlashProtocol.ReadChunkAttempts && data == null; attempt++)
+                {
+                    if (!ExecuteJob(ediabas, "speicher_lesen_ascii", FlashProtocol.BuildReadArgument(MemSegment, chunk.Start, chunk.Length)))
+                        continue;
+                    data = GetResult_ByteArray("DATEN", ediabas.ResultSets);
+                    if (data != null && data.Length != chunk.Length)
+                        data = null; //A short reply would silently shift everything after it
+                }
+                if (data == null)
+                {
+                    Console.Error.WriteLine(MemSegment + " read failed at 0x" + chunk.Start.ToString("X") + " after " + FlashProtocol.ReadChunkAttempts + " attempts");
                     return null;
-
-                byte[] data = GetResult_ByteArray("DATEN", ediabas.ResultSets);
-                if (data == null || data.Length != chunk.Length)
-                    return null; //A short or missing reply would silently shift everything after it
+                }
 
                 Buffer.BlockCopy(data, 0, dump, (int)bytesRead, data.Length);
                 bytesRead += chunk.Length;
@@ -956,14 +974,17 @@ namespace MS45_Flasher
             ediabas.SetConfigProperty("EcuPath", Global.ecuPath);
             ediabas.ResultsRequests = string.Empty;
 
+            //Without a resolved SGBD every job fails, which used to show up only as a vague "identification failed"
             try
             {
                 ediabas.ResolveSgbdFile(Global.sgbd);
             }
-
-            catch (Exception ex2)
+            catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine("ResolveSgbdFile failed: " + EdiabasNet.GetExceptionText(ex2));
+                System.Diagnostics.Debug.WriteLine("ResolveSgbdFile failed: " + EdiabasNet.GetExceptionText(ex));
+                ediabas.Dispose();
+                throw new InvalidOperationException("Couldn't load the SGBD " + Global.sgbd + " from " + Global.ecuPath +
+                    ". Put the EDIABAS Ecu files in the project's ediabas/Ecu folder, set ecuPath in the .config file, or use Load SGBD.", ex);
             }
 
             return ediabas;

@@ -45,7 +45,7 @@ The launchers rebuild the app, and each build overwrites `MS45 Flasher.dll.confi
 
 ### Usage
 Change the settings as necessary in `MS45 Flasher/App.config`. Every build copies it to `MS45 Flasher.dll.config` next to the app, so changes made only in the copy are lost on the next build. Editing the copy directly is fine for a prebuilt copy you don't rebuild.
-Default port is /dev/ttyUSB0, default sgbd directory is ~/Ediabas/Ecu, and default sgbd is D_Motor.GRP (should automatically resolve to MS450DS0.prg if connected to an MS45 DME)
+Default port is /dev/ttyUSB0, default sgbd directory is ~/Ediabas/Ecu (if that folder doesn't exist, the app uses an `ediabas/Ecu` folder in the project, which is gitignored), and default sgbd is D_Motor.GRP (should automatically resolve to MS450DS0.prg if connected to an MS45 DME)
 
 
 
@@ -58,6 +58,8 @@ For the tune, simply click "Read DME".
 
 If you would like to backup your full flash, check the "full binary" checkbox before clicking "Read DME"
 A full backup will result in two files. The _Flash file is the external flash of your DME, and the _mpc file contains the data that's internal to the CPU. You need both of these
+
+What each file name means, what the files contain and how they relate is explained in [docs/read-files.md](docs/read-files.md). More documentation is in [docs/](docs/README.md).
 
 Save the file(s) whereever you like
 

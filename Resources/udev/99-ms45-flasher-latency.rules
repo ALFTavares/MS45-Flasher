@@ -1,0 +1,7 @@
+# Lets the uucp group (the group that may open the cable) change an FTDI cable's USB latency timer.
+# It does NOT change the value: MS45 Flasher sets 1 ms only while it uses the cable, and only when no other
+# process has it open, then puts the old value (e.g. 16 ms) back.
+#
+# Install:  sudo install -m 644 Resources/udev/99-ms45-flasher-latency.rules /etc/udev/rules.d/
+#           sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=usb-serial --action=add
+ACTION=="add", SUBSYSTEM=="usb-serial", DRIVER=="ftdi_sio", RUN+="/usr/bin/chgrp uucp /sys%p/latency_timer", RUN+="/usr/bin/chmod g+w /sys%p/latency_timer"

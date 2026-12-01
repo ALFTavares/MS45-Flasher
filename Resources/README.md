@@ -6,6 +6,7 @@ Everything the project needs besides code goes here. Put new resources in this f
 | --- | --- | --- |
 | `StockROMs/` | Stock MS45 dumps from [pazi88/Siemens_ms45_RR-definitions](https://github.com/pazi88/Siemens_ms45_RR-definitions), sorted by DME type and kind | No (`*.bin` is gitignored, BMW firmware) |
 | `Own/` | Dumps that did not come from that repo (e.g. our own `stock_tune.bin`) | No (`*.bin` is gitignored) |
+| `udev/` | Rule that lets the app change the cable's USB latency timer while it runs (see the file for install steps) | Yes |
 | `fetch_stock_roms.py` | Recreates `StockROMs/` | Yes |
 
 ## StockROMs

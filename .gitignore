@@ -264,3 +264,6 @@ __pycache__/
 
 # Unit-test golden data: BMW firmware dumps, not redistributable. Recreate with Resources/fetch_stock_roms.py
 Resources/**/*.bin
+
+# BMW EDIABAS SGBDs (not redistributable). The app looks here when ecuPath doesn't exist
+/ediabas/
