@@ -34,8 +34,17 @@ If you don't have / want Ediabas installed, you will need to find a copy of MS45
 Most of my testing has been with MS450DS0.prg, so I recommend using that.
 
 
+### Launching
+The repository root has a launcher for each platform. Each one builds the app in Release if needed, then starts it. If the build fails, the app is not started and the errors are shown.
+
+- **Linux:** double-click `MS45 Flasher.desktop`. The first time, Plasma (or your file manager) asks whether to trust or run it. It rebuilds only when a file under `MS45 Flasher/` or `lib/` has changed since its last successful build, so delete `MS45 Flasher/obj/.launcher-built` to force a rebuild. It works from wherever the repository is cloned.
+- **Windows:** double-click `MS45 Flasher.cmd`. It needs the .NET 10 SDK and `lib\EdiabasLib.dll`. A console window shows the build (which is quick when nothing has changed), then closes once the app starts. Windows support is untested. The default `Port` and `ecuPath` are Linux paths, so set them to something like `COM3` and `C:\EDIABAS\Ecu`. On Windows nothing stops the PC from sleeping, so turn sleep off before flashing.
+
+The launchers rebuild the app, and each build overwrites `MS45 Flasher.dll.config`. If you use them, make your settings changes in `MS45 Flasher/App.config` instead.
+
+
 ### Usage
-Change the settings as necessary in the 'MS45 Flasher.dll.config' file. 
+Change the settings as necessary in `MS45 Flasher/App.config`. Every build copies it to `MS45 Flasher.dll.config` next to the app, so changes made only in the copy are lost on the next build. Editing the copy directly is fine for a prebuilt copy you don't rebuild.
 Default port is /dev/ttyUSB0, default sgbd directory is ~/Ediabas/Ecu, and default sgbd is D_Motor.GRP (should automatically resolve to MS450DS0.prg if connected to an MS45 DME)
 
 

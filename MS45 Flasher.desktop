@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=MS45 Flasher
+Comment=Read and flash BMW MS45.0 / MS45.1 engine ECUs (rebuilds automatically when the code changes)
+Exec=bash -c "d=\\$(dirname \\"\\$1\\"); p=\\"\\$d/MS45 Flasher\\"; b=\\"\\$p/bin/Release/net10.0/linux-x64\\"; s=\\"\\$p/obj/.launcher-built\\"; if [ ! -e \\"\\$s\\" ] || [ ! -x \\"\\$b/MS45 Flasher\\" ] || [ -n \\"\\$(find \\"\\$p\\" \\"\\$d/lib\\" \\\\( -path \\"\\$p/bin\\" -o -path \\"\\$p/obj\\" \\\\) -prune -o -type f -newer \\"\\$s\\" -print -quit 2>/dev/null)\\" ]; then notify-send -a \\"MS45 Flasher\\" \\"MS45 Flasher\\" \\"Building...\\" 2>/dev/null; if out=\\$(dotnet build \\"\\$p/MS45 Flasher.csproj\\" -c Release 2>&1); then touch \\"\\$s\\"; else msg=\\$(printf \\"%%s\\\\n\\" \\"\\$out\\" | grep -E \\"error\\" | sort -u | tail -n 15); kdialog --title \\"MS45 Flasher\\" --error \\"\\$(printf \\"Build failed, not starting.\\\\n\\\\n%%s\\" \\"\\$msg\\")\\" 2>/dev/null || notify-send -u critical \\"MS45 Flasher build failed\\" \\"\\$msg\\"; exit 1; fi; fi; cd \\"\\$b\\" && exec \\"./MS45 Flasher\\"" bash %k
+Icon=applications-engineering
+Terminal=false
+Categories=Utility;
