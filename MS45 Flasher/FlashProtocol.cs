@@ -75,6 +75,8 @@ namespace MS45_Flasher
     {
         internal const int FlashChunkSize = 0xFD;
         internal const uint ReadChunkSize = 254;
+        //How many times one read chunk is requested before the read is abandoned (reads only; flash writes are never retried here)
+        internal const int ReadChunkAttempts = 5;
 
         //The DME uses the last 4 bytes of the serial number in the authentication message.
         //The reply from "seriennummer_lesen" (_TEL_ANTWORT) ends with a checksum byte, so take the 4 bytes before it.

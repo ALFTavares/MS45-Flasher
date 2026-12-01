@@ -243,6 +243,12 @@ public class FlashProtocolTests
     }
 
     [Fact]
+    public void ReadChunkAttempts_RetriesButIsBounded()
+    {
+        Assert.Equal(5, FlashProtocol.ReadChunkAttempts);
+    }
+
+    [Fact]
     public void ReadChunks_SingleByteRange_IsOneChunk()
     {
         Assert.Equal(new[] { (5u, 1u) }, FlashProtocol.PlanReadChunks(5, 5).ToArray());

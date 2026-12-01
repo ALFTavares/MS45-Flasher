@@ -15,7 +15,8 @@ namespace MS45_Flasher
         public static string SW_Ref { get => Session.SwRef; set => Session.SwRef = value; }
         public static string diagProtocol { get => Session.DiagProtocol; set => Session.DiagProtocol = value; }
         public static string sgbd = ConfigurationManager.AppSettings["defaultSGBD"];
-        public static string ecuPath = ExpandHome(ConfigurationManager.AppSettings["ecuPath"]);
+        //Falls back to the project's ediabas/Ecu folder when the configured one doesn't exist
+        public static string ecuPath = SgbdLocator.ResolveEcuPath(ExpandHome(ConfigurationManager.AppSettings["ecuPath"]));
         public static string Port = ConfigurationManager.AppSettings["Port"];
         //I'd also like to add the ability to use a bluetooth interface
         public static byte[] openedFlash { get => Session.OpenedFlash; set => Session.OpenedFlash = value; }
