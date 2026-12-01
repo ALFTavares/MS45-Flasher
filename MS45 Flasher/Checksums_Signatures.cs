@@ -23,8 +23,7 @@ namespace MS45_Flasher
 
             BigInteger ToEncrypt = new BigInteger(Append0(hash)); //Need to add a leading zero to hash so that we don't run into +/- issues
             BigInteger Encrypted = BigInteger.ModPow(ToEncrypt, d, n); //RSA encrypt the result (message ^ private exponent % modulus)
-            byte[] encryptedArray = new Byte[64];
-            encryptedArray = Encrypted.ToByteArray(); //Store result in array
+            byte[] encryptedArray = ToFixedLength64(Encrypted); //Store result in array (zero-padded to 64 bytes)
             byte[] authPayload = new Byte[65]; //Need to swap endianness
             authPayload[64] = 3;
 
@@ -143,8 +142,7 @@ namespace MS45_Flasher
 
             BigInteger ToEncrypt = new BigInteger(Append0(hash)); //Need to add a leading zero to hash so that we don't run into +/- issues
             BigInteger Encrypted = BigInteger.ModPow(ToEncrypt, d, n); //Encrypt the result
-            byte[] encryptedArray = new Byte[64];
-            encryptedArray = Encrypted.ToByteArray(); //Store result in array
+            byte[] encryptedArray = ToFixedLength64(Encrypted); //Store result in array (zero-padded to 64 bytes)
 
             for (int i = 0; i < 16; ++i)
             {
@@ -186,8 +184,7 @@ namespace MS45_Flasher
 
             BigInteger ToEncrypt = new BigInteger(Append0(hash)); //Need to add a leading zero to hash so that we don't run into +/- issues
             BigInteger Encrypted = BigInteger.ModPow(ToEncrypt, d, n); //Encrypt the result
-            byte[] encryptedArray = new Byte[64];
-            encryptedArray = Encrypted.ToByteArray(); //Store result in array
+            byte[] encryptedArray = ToFixedLength64(Encrypted); //Store result in array (zero-padded to 64 bytes)
 
             for (int i = 0; i < 16; ++i)
             {
@@ -200,7 +197,7 @@ namespace MS45_Flasher
             return flash;
         }
 
-        private static byte[] Append0(byte[] array) //Array to BigInt function needs a 0 appended to the result to ensure the value is interpreted as positive
+        internal static byte[] Append0(byte[] array) //Array to BigInt function needs a 0 appended to the result to ensure the value is interpreted as positive
         {
             byte[] appended = new byte[array.Length + 1];
 
@@ -210,7 +207,121 @@ namespace MS45_Flasher
             return appended;
         }
 
-        private uint GetChecksum(byte[] binary, uint checkSumSegmentNumberPointer, uint initialValue, uint MemSubtract)
+        //BigInteger.ToByteArray() returns the minimum number of bytes, so a result below 2^504 would come back shorter than 64 bytes
+        //and the copy loops would run off the end. Return the value as exactly 64 little-endian bytes, zero-padded.
+        internal static byte[] ToFixedLength64(BigInteger value)
+        {
+            byte[] raw = value.ToByteArray(); //may also carry an extra 0x00 sign byte (65 bytes) when the top bit is set
+            byte[] result = new byte[64];
+            Array.Copy(raw, result, Math.Min(raw.Length, 64));
+            return result;
+        }
+
+
+        //Layout validation. The checksum and signature code takes segment tables (counts, addresses, lengths) from the file itself,
+        //so a corrupt or wrong file can point anywhere. These checks must pass BEFORE anything is erased.
+        //Each returns null if the layout is usable, otherwise a short description of the problem.
+
+        private const int MaxSegments = 16;
+
+        private static uint ReadBE32(byte[] b, int offset)
+        {
+            return (uint)(b[offset] << 24 | b[offset + 1] << 16 | b[offset + 2] << 8 | b[offset + 3]);
+        }
+
+        //bin = parameter image as it will be flashed; flashedLength = number of bytes that actually get written (0x1D000)
+        public string ValidateParameterLayout(byte[] bin, int flashedLength)
+        {
+            if (bin == null || bin.Length < flashedLength)
+                return "file too short";
+
+            //Checksum table (see CorrectParameterChecksums / GetChecksum): count at 0x104, then start/end pairs from 0x108.
+            //CorrectParameterChecksums always reads the CRC initial value from 0x110, which is only correct for exactly
+            //one segment -- with more, 0x110 is segment 1's start address. Every known stock tune (104 images checked from
+            //github.com/pazi88/Siemens_ms45_RR-definitions) has count 1 and initial 0xFFFFFFFF at 0x110, so reject anything else.
+            uint csSegments = ReadBE32(bin, 0x104);
+            if (csSegments != 1)
+                return "unsupported checksum segment count (" + csSegments + ", expected 1)";
+            for (int i = 0; i < csSegments; ++i)
+            {
+                uint start = ReadBE32(bin, 0x108 + 8 * i);
+                uint end = ReadBE32(bin, 0x10C + 8 * i);
+                if (start < 0xFFE40000 || end < start || end - 0xFFE40000 >= (uint)flashedLength)
+                    return "checksum segment " + i + " out of range (0x" + start.ToString("X8") + "-0x" + end.ToString("X8") + ")";
+            }
+
+            //Signature table (see SignMS45Parameters)
+            uint sigSegments = ReadBE32(bin, 0x130);
+            if (sigSegments < 1 || sigSegments > MaxSegments)
+                return "invalid signature segment count (" + sigSegments + ")";
+            for (int i = 0; i < sigSegments; ++i)
+            {
+                uint start = ReadBE32(bin, 0x134 + 8 * i);
+                uint length = ReadBE32(bin, 0x144 + 4 * i);
+                if (start < 0xFFF40000 || length < 1 || length > int.MaxValue || (ulong)(start - 0xFFF40000) + length > (ulong)flashedLength)
+                    return "signature segment " + i + " out of range (0x" + start.ToString("X8") + ", length 0x" + length.ToString("X") + ")";
+            }
+
+            return null;
+        }
+
+        public string ValidateProgramLayout(byte[] external, byte[] mpc)
+        {
+            if (external == null || external.Length != 0x100000)
+                return "external flash must be 0x100000 bytes";
+            if (mpc == null || mpc.Length != 0x70000)
+                return "MPC flash must be 0x70000 bytes";
+
+            //Only [ProgramOffsetInFile, ProgramOffsetInFile + ProgramLength) of the external file is written to the DME. A range outside
+            //it would be hashed from the file but checked by the DME against its own (different) contents, failing after the erase.
+            const uint extBase = 0xFFF00000;
+            uint writtenFirst = FlashLayout.ProgramOffsetInFile;
+            uint writtenLast = (uint)(FlashLayout.ProgramOffsetInFile + FlashLayout.ProgramLength - 1);
+            //Bytes this tool rewrites after computing a hash / checksum: the checksum words and the signature itself
+            const uint sigFirst = 0x60074, sigLast = 0x600B3;
+
+            //Checksum segments (see CorrectProgramChecksums): pairs of (start pointer, end pointer)
+            int[,] csPointers = { { 0x60008, 0x60010 }, { 0x6000C, 0x60014 }, { 0x60348, 0x6034C }, { 0x60350, 0x60354 } };
+            for (int i = 0; i < csPointers.GetLength(0); ++i)
+            {
+                uint start = ReadBE32(external, csPointers[i, 0]);
+                uint end = ReadBE32(external, csPointers[i, 1]);
+                bool ok;
+                if (start > extBase)
+                    ok = end >= start && end - extBase <= writtenLast && start - extBase >= writtenFirst
+                        && !Overlaps(start - extBase, end - extBase, 0x60000, sigLast) && !Overlaps(start - extBase, end - extBase, 0x60340, 0x60343);
+                else
+                    ok = end >= start && end < (uint)mpc.Length;
+                if (!ok)
+                    return "program checksum range at 0x" + csPointers[i, 0].ToString("X") + " out of range (0x" + start.ToString("X8") + "-0x" + end.ToString("X8") + ")";
+            }
+
+            //Signature segments (see SignMS45Program)
+            uint sigSegments = ReadBE32(external, 0x60030);
+            if (sigSegments < 1 || sigSegments > MaxSegments)
+                return "invalid program signature segment count (" + sigSegments + ")";
+            for (int i = 0; i < sigSegments; ++i)
+            {
+                uint start = ReadBE32(external, 0x60034 + 8 * i);
+                uint length = ReadBE32(external, 0x6004C + 4 * i);
+                bool ok;
+                if (length < 1 || length > int.MaxValue)
+                    ok = false;
+                else if (start < extBase)
+                    ok = (ulong)start + length <= (ulong)mpc.Length;
+                else
+                    ok = start - extBase >= writtenFirst && (ulong)(start - extBase) + length - 1 <= writtenLast
+                        && !Overlaps(start - extBase, start - extBase + length - 1, sigFirst, sigLast);
+                if (!ok)
+                    return "program signature segment " + i + " out of range (0x" + start.ToString("X8") + ", length 0x" + length.ToString("X") + ")";
+            }
+
+            return null;
+        }
+
+        private static bool Overlaps(uint aFirst, uint aLast, uint bFirst, uint bLast) => aFirst <= bLast && bFirst <= aLast;
+
+        internal uint GetChecksum(byte[] binary, uint checkSumSegmentNumberPointer, uint initialValue, uint MemSubtract)
         {
             uint numberOfSegments = BitConverter.ToUInt32(binary.Skip((int)checkSumSegmentNumberPointer).Take(4).Reverse().ToArray(), 0);
             uint checksumStart = 0;
@@ -228,7 +339,7 @@ namespace MS45_Flasher
             return initial;
         }
 
-        private uint Crc32(byte[] buffer, uint initial)
+        internal uint Crc32(byte[] buffer, uint initial)
         {
             uint[] table =
             {

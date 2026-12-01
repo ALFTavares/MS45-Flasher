@@ -3,9 +3,30 @@ Tool to read and flash the MS45 DME. Can read/write full and partial binaries fr
 
 
 ### Prerequisites
-This application uses .Net Framework 4.5.2
+This application targets .NET 10 on Linux (developed for Arch Linux) and uses Avalonia for its UI.
+Install the SDK with `sudo pacman -S dotnet-sdk` (or just `dotnet-runtime` to run a prebuilt copy).
 
-Any INPA-compatible OBDII cable should work with this application. Make sure your cable latency is set to 1ms
+EdiabasLib upstream only ships Windows/.NET Framework/Android builds, so build a Linux `net10.0` copy with the patch in `build/`:
+
+```
+git clone https://github.com/uholeschak/ediabaslib.git
+cd ediabaslib
+git apply /path/to/MS45-Flasher/build/ediabaslib-net10-linux.patch
+dotnet build EdiabasLib/EdiabasLib/EdiabasLib.csproj -c Release -p:TargetFrameworks=net10.0
+cp EdiabasLib/EdiabasLib/bin/Release/net10.0/EdiabasLib.dll /path/to/MS45-Flasher/lib/
+```
+
+The patch adds a `net10.0` target and leaves out Bluetooth LE support, which only works on Windows. It was made against ediabaslib commit `e628f64`.
+
+Then put `EdiabasLib.dll` in a `lib/` folder at the repository root (or pass `-p:EdiabasLibPath=/path/to/EdiabasLib.dll`) and run:
+
+```
+dotnet build "MS45 Flasher.sln" -c Release
+```
+
+Any INPA-compatible OBDII cable should work with this application. Make sure your cable latency is set to 1ms. On Linux, for an FTDI-based cable on `/dev/ttyUSB0`:
+`echo 1 | sudo tee /sys/bus/usb-serial/devices/ttyUSB0/latency_timer`.
+Your user needs access to the serial device: `sudo usermod -aG uucp $USER` on Arch, then log out and back in
 
 You will need EdiabasLib.dll to compile and run this application.
 The application assumes you have an ediabas installation in the default directory along with E46, E60, E65, E83, or E85 daten files.
@@ -14,8 +35,8 @@ Most of my testing has been with MS450DS0.prg, so I recommend using that.
 
 
 ### Usage
-Change the settings as necessary in the 'MS45 Flasher.exe.config' file. 
-Default port is COM1, default sgbd directory is C:\Ediabas\ECU, and default sgbd is D_Motor.GRP (should automatically resolve to MS450DS0.prg if connected to an MS45 DME)
+Change the settings as necessary in the 'MS45 Flasher.dll.config' file. 
+Default port is /dev/ttyUSB0, default sgbd directory is ~/Ediabas/Ecu, and default sgbd is D_Motor.GRP (should automatically resolve to MS450DS0.prg if connected to an MS45 DME)
 
 
 
@@ -50,6 +71,16 @@ To flash a full binary:
 
 If the program version you flashed is different than what was on there before, you will also have to flash a tune. You can simply click "Flash Tune" to use the one embedded within the full file, or you can uncheck the checkbox and load an appropriate tune of your choice. 
 
+
+## Unit tests
+
+Run with `dotnet test "MS45 Flasher.sln"`. The golden tests need stock BMW dumps, which can't be committed. They live in the gitignored `Resources/` folder and are recreated with:
+
+```
+python3 Resources/fetch_stock_roms.py
+```
+
+This downloads the `Stock ROMs/` from https://github.com/pazi88/Siemens_ms45_RR-definitions (MS45.0 and MS45.1) and sorts them into `Resources/StockROMs/<MS45.0|MS45.1>/<tunes|full-flash|mpc>/`. Tests that need a dump are skipped, not failed, when it is missing. See `Resources/README.md` for the layout.
 
 ## Built using
 

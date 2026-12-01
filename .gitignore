@@ -259,3 +259,8 @@ paket-files/
 # Python Tools for Visual Studio (PTVS)
 __pycache__/
 *.pyc
+# Local EdiabasLib.dll (not redistributed)
+/lib/
+
+# Unit-test golden data: BMW firmware dumps, not redistributable. Recreate with Resources/fetch_stock_roms.py
+Resources/**/*.bin

@@ -1,0 +1,43 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:MS45_Flasher"
+        x:Class="MS45_Flasher.MainWindow"
+        Width="600" Height="400" MinWidth="600" MinHeight="400"
+        Title="{x:Static local:Global.Title}">
+    <Grid Margin="20" RowDefinitions="*,Auto,Auto" ColumnDefinitions="*,Auto">
+
+        <!-- DME information -->
+        <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" VerticalAlignment="Top">
+            <TextBlock Grid.Row="0" Grid.ColumnSpan="2" Text="DME Information:" Margin="0,0,0,6" FontWeight="SemiBold"/>
+            <Label Grid.Row="1" Content="DME Type"/>
+            <Label Grid.Row="2" Content="HW Reference"/>
+            <Label Grid.Row="3" Content="SW Reference"/>
+            <Label Grid.Row="4" Content="Program Status"/>
+            <Label Grid.Row="5" Content="VIN"/>
+            <Label Grid.Row="6" x:Name="diagProtocol_Label" Content="Diag. Protocol"/>
+            <Label Grid.Row="1" Grid.Column="1" x:Name="DMEType_Box" Content=""/>
+            <Label Grid.Row="2" Grid.Column="1" x:Name="HWRef_Box" Content=""/>
+            <Label Grid.Row="3" Grid.Column="1" x:Name="SWRef_Box" Content=""/>
+            <Label Grid.Row="4" Grid.Column="1" x:Name="programStatus_Box" Content=""/>
+            <Label Grid.Row="5" Grid.Column="1" x:Name="VIN_Box" Content=""/>
+            <Label Grid.Row="6" Grid.Column="1" x:Name="diagProtocol_Box" Content=""/>
+        </Grid>
+
+        <!-- Actions -->
+        <StackPanel Grid.Row="0" Grid.Column="1" Width="200" Spacing="4" VerticalAlignment="Top">
+            <Button x:Name="IdentifyDME" Content="Identify DME" HorizontalAlignment="Stretch" Click="IdentifyDME_Click"/>
+            <Button x:Name="LoadSGBD" Content="Load SGBD (.PRG)" HorizontalAlignment="Stretch" Click="LoadSGBD_Click"/>
+            <Button x:Name="ReadTune" Content="Read DME" HorizontalAlignment="Stretch" Click="ReadTune_Click" IsEnabled="False"/>
+            <Button x:Name="LoadFile" Content="Load File" HorizontalAlignment="Stretch" Click="LoadFile_Click" IsEnabled="False"/>
+            <Button x:Name="LoadFile2" Content="Load File 2 (MPC Flash)" HorizontalAlignment="Stretch" Click="LoadFile2_Click" IsEnabled="False"/>
+            <Button x:Name="FlashProgram" Content="Flash Program" HorizontalAlignment="Stretch" Click="FlashProgram_Click" IsEnabled="False"/>
+            <Button x:Name="FlashDME" Content="Flash Tune" HorizontalAlignment="Stretch" Click="FlashData_Click" IsEnabled="False"/>
+        </StackPanel>
+
+        <TextBlock Grid.Row="1" Grid.Column="0" x:Name="statusTextBlock" Text="" VerticalAlignment="Center" TextWrapping="Wrap"/>
+        <CheckBox Grid.Row="1" Grid.Column="1" x:Name="FullBin_CheckBox" Content="Full Binary" HorizontalAlignment="Right" Click="FullBin_CheckBox_Changed" IsEnabled="False"/>
+
+        <!-- Not disabled: Fluent draws a disabled ProgressBar greyed out, so the fill was invisible. It takes no input anyway. -->
+        <ProgressBar Grid.Row="2" Grid.ColumnSpan="2" x:Name="ProgressDME" Margin="0,8,0,0" Height="36" Minimum="0" Maximum="100" Value="0" ShowProgressText="True"/>
+    </Grid>
+</Window>
