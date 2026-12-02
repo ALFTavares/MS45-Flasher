@@ -24,9 +24,8 @@ Then put `EdiabasLib.dll` in a `lib/` folder at the repository root (or pass `-p
 dotnet build "MS45 Flasher.sln" -c Release
 ```
 
-Any INPA-compatible OBDII cable should work with this application. Make sure your cable latency is set to 1ms. On Linux, for an FTDI-based cable on `/dev/ttyUSB0`:
-`echo 1 | sudo tee /sys/bus/usb-serial/devices/ttyUSB0/latency_timer`.
-Your user needs access to the serial device: `sudo usermod -aG uucp $USER` on Arch, then log out and back in
+Any INPA-compatible OBDII cable should work with this application. Your user needs access to the serial device: `sudo usermod -aG uucp $USER` on Arch, then log out and back in.
+The cable latency should be 1ms. For FTDI-based cables the app sets it to 1ms while it uses the cable and puts the old value back afterwards; install the udev rule in `Resources/udev/` so it's allowed to. Steps are in [docs/cable-setup.md](docs/cable-setup.md).
 
 You will need EdiabasLib.dll to compile and run this application.
 The application assumes you have an ediabas installation in the default directory along with E46, E60, E65, E83, or E85 daten files.
