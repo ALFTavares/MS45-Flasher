@@ -6,17 +6,9 @@ Tool to read and flash the MS45 DME. Can read/write full and partial binaries fr
 This application targets .NET 10 on Linux (developed for Arch Linux) and uses Avalonia for its UI.
 Install the SDK with `sudo pacman -S dotnet-sdk` (or just `dotnet-runtime` to run a prebuilt copy).
 
-EdiabasLib upstream only ships Windows/.NET Framework/Android builds, so this project uses a Linux `net10.0` build from the fork [ALFTavares/ediabaslib](https://github.com/ALFTavares/ediabaslib). Either way, the DLL goes in a `lib/` folder at the repository root.
+EdiabasLib upstream only ships Windows/.NET Framework/Android builds, so this project uses a Linux `net10.0` build from the fork [ALFTavares/ediabaslib](https://github.com/ALFTavares/ediabaslib). **A built copy is included at `lib/EdiabasLib.dll`**, so a fresh clone builds as is; `lib/README.md` says exactly which source it came from. The same file is attached to the fork's [`net10-linux-e628f64` release](https://github.com/ALFTavares/ediabaslib/releases/tag/net10-linux-e628f64).
 
-**Download the prebuilt DLL** from the [`net10-linux-e628f64` release](https://github.com/ALFTavares/ediabaslib/releases/tag/net10-linux-e628f64):
-
-```
-mkdir -p lib
-curl -L -o lib/EdiabasLib.dll https://github.com/ALFTavares/ediabaslib/releases/download/net10-linux-e628f64/EdiabasLib.dll
-sha256sum lib/EdiabasLib.dll   # should be d835da3721b4efe1727c9d42fc88ecf7402322beb14c8174199d9dfd9b07bf68
-```
-
-**Or build it yourself** from the fork's `net10-linux` branch:
+To **build it yourself** instead, use the fork's `net10-linux` branch:
 
 ```
 git clone -b net10-linux https://github.com/ALFTavares/ediabaslib.git
@@ -27,7 +19,7 @@ cp EdiabasLib/EdiabasLib/bin/Release/net10.0/EdiabasLib.dll /path/to/MS45-Flashe
 
 That branch is upstream commit `e628f64` plus one commit that adds a `net10.0` target and leaves out Bluetooth LE support, which only works on Windows. The same change is in `build/ediabaslib-net10-linux.patch`, if you'd rather apply it to an upstream clone yourself. EdiabasLib is GPLv3, like this project.
 
-Then (or pass `-p:EdiabasLibPath=/path/to/EdiabasLib.dll` to use a DLL elsewhere) run:
+Build the app with (pass `-p:EdiabasLibPath=/path/to/EdiabasLib.dll` to use a DLL elsewhere):
 
 ```
 dotnet build "MS45 Flasher.sln" -c Release
@@ -36,7 +28,6 @@ dotnet build "MS45 Flasher.sln" -c Release
 Any INPA-compatible OBDII cable should work with this application. Your user needs access to the serial device: `sudo usermod -aG uucp $USER` on Arch, then log out and back in.
 The cable latency should be 1ms. For FTDI-based cables the app sets it to 1ms while it uses the cable and puts the old value back afterwards; install the udev rule in `Resources/udev/` so it's allowed to. Steps are in [docs/cable-setup.md](docs/cable-setup.md).
 
-You will need EdiabasLib.dll to compile and run this application.
 The application assumes you have an ediabas installation in the default directory along with E46, E60, E65, E83, or E85 daten files.
 If you don't have / want Ediabas installed, you will need to find a copy of MS450DS0.prg or 10MDS45.prg, and set the .config file to reflect the directory and filename of those files.
 Most of my testing has been with MS450DS0.prg, so I recommend using that.
