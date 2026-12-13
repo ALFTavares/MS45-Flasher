@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text;
 using Xunit;
 
@@ -151,5 +152,70 @@ public class ImageChecksTests
         byte[] flash = TestData.TryLoad(TestData.StockFlash);
         byte[] mpc = TestData.TryLoad(TestData.StockMpc);
         Assert.True(ImageChecks.VerifyFlashMPCMatch(flash, mpc));
+    }
+
+    // ---- is it an MS45 image at all? ----
+
+    [Fact]
+    public void ValidateEcuImage_AcceptsValidSyntheticImages()
+    {
+        var (flash, mpc) = EcuImages();
+        Assert.Null(ImageChecks.ValidateEcuImage(flash.Skip(0x40000).Take(0x1D000).ToArray(), EcuImageKind.Tune));
+        Assert.Null(ImageChecks.ValidateEcuImage(flash, EcuImageKind.FullFlash));
+        Assert.Null(ImageChecks.ValidateEcuImage(mpc, EcuImageKind.Mpc));
+    }
+
+    private static (byte[] flash, byte[] mpc) EcuImages()
+    {
+        var (flash, mpc) = ChecksumImages.Program("0044560BO00S0QA1G");
+        System.Text.Encoding.ASCII.GetBytes("0044560").CopyTo(flash, 0x6031C);
+        return (flash, mpc);
+    }
+
+    [Theory]
+    [InlineData(0x40010, "xxxxxxx", "software reference")]
+    [InlineData(0x40104, "\0\0\0\u0002", "layout")]
+    [InlineData(0x6031C, "0043210", "hardware reference")]
+    [InlineData(0x60310, "12345abcde", "program number")]
+    [InlineData(0x6031C, "0044570", "MS45.0 but its program is for MS45.1")]
+    public void ValidateEcuImage_RejectsABadFullFlash_WithTheReason(int offset, string ascii, string reason)
+    {
+        var (flash, _) = EcuImages();
+        System.Text.Encoding.ASCII.GetBytes(ascii).CopyTo(flash, offset);
+        Assert.Contains(reason, ImageChecks.ValidateEcuImage(flash, EcuImageKind.FullFlash));
+    }
+
+    [Theory]
+    [InlineData((byte)0x00)]
+    [InlineData((byte)0xFF)]
+    public void ValidateEcuImage_RejectsBlankImages(byte fill)
+    {
+        byte[] blank = Enumerable.Repeat(fill, 0x70000).ToArray();
+        Assert.Equal("the file is blank", ImageChecks.ValidateEcuImage(blank, EcuImageKind.Mpc));
+    }
+
+    [Fact]
+    public void ValidateEcuImage_RejectsAnMpcWithoutAProgramNumber()
+    {
+        var (_, mpc) = EcuImages();
+        mpc[0x100] = (byte)'x';
+        Assert.Contains("program number", ImageChecks.ValidateEcuImage(mpc, EcuImageKind.Mpc));
+    }
+
+    [SkippableFact]
+    public void Golden_EveryStockFileIsAccepted()
+    {
+        int seen = 0;
+        foreach (var (name, data) in ChecksumImages.AllBins())
+        {
+            EcuImageKind? kind = FileRules.IsValidTuneLength(data.Length) ? EcuImageKind.Tune
+                : FileRules.IsValidFullFlashLength(data.Length) ? EcuImageKind.FullFlash
+                : FileRules.IsValidMpcLength(data.Length) ? EcuImageKind.Mpc : null;
+            if (kind == null) continue;
+            string? problem = ImageChecks.ValidateEcuImage(data, kind.Value);
+            Assert.True(problem == null, name + ": " + problem);
+            seen++;
+        }
+        Skip.If(seen == 0, "No images in Resources/ (run Resources/fetch_stock_roms.py).");
     }
 }

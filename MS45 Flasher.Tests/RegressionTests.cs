@@ -1,3 +1,5 @@
+using System.IO;
+using System.Linq;
 using System.Text;
 using Xunit;
 
@@ -126,11 +128,21 @@ public class SessionTests
 {
     private const string HwA = "0044560", HwB = "0044570";
     private const string SwA = "0044560BM00S", SwB = "0044570BM00S";
+    private const string SwA2 = "0044560BN00S"; // same variant as A, different software
 
     private static Func<string, Task<bool>> NoPromptExpected => q => throw new Xunit.Sdk.XunitException("unexpected prompt: " + q);
     private static Func<string, Task<bool>> Answer(bool yes, List<string>? asked = null) => q => { asked?.Add(q); return Task.FromResult(yes); };
 
     private static void Put(byte[] b, int offset, string ascii) => Buffer.BlockCopy(Encoding.ASCII.GetBytes(ascii), 0, b, offset, ascii.Length);
+
+    private static readonly Checksums_Signatures Cs = new();
+
+    // Correct ROM sum (when the version is known), data CRC and signature
+    private static byte[] Signed(byte[] tune)
+    {
+        Cs.SignMS45Parameters(Cs.CorrectParameterChecksums(Cs.CorrectRomTestSum(tune)));
+        return tune;
+    }
 
     private static FlashSession Identified(string hw, string sw, string vin = "VIN1")
     {
@@ -143,17 +155,18 @@ public class SessionTests
     private static byte[] TuneFor(string swRef)
     {
         byte[] t = SyntheticImage.ValidTune();
-        Put(t, 0x10, swRef);
-        return t;
+        Put(t, 0x10, swRef + "0QA1G"); // the full 17-character field
+        return Signed(t);
     }
 
     private static (byte[] flash, byte[] mpc) ProgramFor(string hwRef, int mpcNumber = 1000000000, string swRef = SwA)
     {
         var (flash, mpc) = SyntheticImage.ValidProgram();
-        Put(flash, 0x40010, swRef); // the tune inside the full binary
+        TuneFor(swRef).CopyTo(flash, 0x40000); // the tune inside the full binary
         Put(flash, 0x6031C, hwRef + "BMxxx");
         Put(flash, 0x60310, (mpcNumber + 500).ToString("D10"));
         Put(mpc, 0x100, mpcNumber.ToString("D10"));
+        Cs.SignMS45Program(Cs.CorrectProgramChecksums(flash, mpc), mpc);
         return (flash, mpc);
     }
 
@@ -172,7 +185,7 @@ public class SessionTests
     public async Task IdentifyingADifferentDme_DropsTheLoadedTune_AndItNeedsTheWarningAgain()
     {
         var s = Identified(HwA, SwA);
-        var result = await s.LoadFlashFile(TuneFor(SwA), fullBin: false, NoPromptExpected);
+        var result = await s.LoadFlashFile("file.bin", TuneFor(SwA), fullBin: false, NoPromptExpected);
         Assert.Equal(LoadOutcome.Loaded, result.Outcome);
         Assert.True(s.CanFlashTune);
         Assert.True(s.FilesMatchCurrentIdentity());
@@ -187,7 +200,7 @@ public class SessionTests
 
         // Loading A's tune again now reports a mismatch against B and asks first
         var asked = new List<string>();
-        await s.LoadFlashFile(TuneFor(SwA), fullBin: false, Answer(true, asked));
+        await s.LoadFlashFile("file.bin", TuneFor(SwA), fullBin: false, Answer(true, asked));
         Assert.Equal(new[] { FlashSession.TuneMismatchPrompt }, asked);
     }
 
@@ -197,8 +210,8 @@ public class SessionTests
     {
         var s = Identified(HwA, SwA);
         var (flash, mpc) = ProgramFor(HwA);
-        Assert.Equal(LoadOutcome.Loaded, (await s.LoadFlashFile(flash, fullBin: true, NoPromptExpected)).Outcome);
-        Assert.Equal(LoadOutcome.Loaded, (await s.LoadMpcFile(mpc, NoPromptExpected)).Outcome);
+        Assert.Equal(LoadOutcome.Loaded, (await s.LoadFlashFile("file.bin", flash, fullBin: true, NoPromptExpected)).Outcome);
+        Assert.Equal(LoadOutcome.Loaded, (await s.LoadMpcFile("mpc.bin", mpc, NoPromptExpected)).Outcome);
         Assert.True(s.CanFlashProgram);
         Assert.True(s.FilesMatchCurrentIdentity());
 
@@ -219,8 +232,8 @@ public class SessionTests
     {
         var s = Identified(HwA, SwA);
         var (flash, mpc) = ProgramFor(HwA);
-        await s.LoadFlashFile(flash, fullBin: true, NoPromptExpected);
-        await s.LoadMpcFile(mpc, NoPromptExpected);
+        await s.LoadFlashFile("file.bin", flash, fullBin: true, NoPromptExpected);
+        await s.LoadMpcFile("mpc.bin", mpc, NoPromptExpected);
 
         s.BeginIdent();
         IdentOutcome outcome = s.CompleteIdent("VIN1", HwA, SwA, "BMW-FAST", true);
@@ -239,7 +252,7 @@ public class SessionTests
     public async Task IdentifyingTheSameDmeAgain_KeepsAFlashButtonThatWasOff()
     {
         var s = Identified(HwA, SwA);
-        await s.LoadFlashFile(TuneFor(SwA), fullBin: false, NoPromptExpected); // tune only: program stays off
+        await s.LoadFlashFile("file.bin", TuneFor(SwA), fullBin: false, NoPromptExpected); // tune only: program stays off
         Assert.True(s.CanFlashTune);
         Assert.False(s.CanFlashProgram);
 
@@ -312,7 +325,7 @@ public class SessionTests
     public async Task SecondIdentWithBlankHwRef_DisablesEverything_ClearsIdentityAndFiles()
     {
         var s = Identified(HwA, SwA);
-        await s.LoadFlashFile(TuneFor(SwA), fullBin: false, NoPromptExpected);
+        await s.LoadFlashFile("file.bin", TuneFor(SwA), fullBin: false, NoPromptExpected);
         Assert.True(s.CanFlashTune);
 
         s.BeginIdent();
@@ -342,7 +355,7 @@ public class SessionTests
         Assert.NotNull(s.CurrentIdentity());
 
         var asked = new List<string>();
-        var result = await s.LoadFlashFile(TuneFor(SwA), fullBin: false, Answer(true, asked));
+        var result = await s.LoadFlashFile("file.bin", TuneFor(SwA), fullBin: false, Answer(true, asked));
         Assert.Equal(new[] { FlashSession.TuneMismatchPrompt }, asked); // mismatch reported
         Assert.Equal(LoadOutcome.Loaded, result.Outcome);              // and the user can confirm
         Assert.True(s.CanFlashTune);
@@ -353,7 +366,7 @@ public class SessionTests
     public async Task SecondIdentThatFailsEarly_DisablesEverything_AndLeavesNoOldIdentity()
     {
         var s = Identified(HwA, SwA);
-        await s.LoadFlashFile(TuneFor(SwA), fullBin: false, NoPromptExpected);
+        await s.LoadFlashFile("file.bin", TuneFor(SwA), fullBin: false, NoPromptExpected);
 
         s.BeginIdent();
         IdentOutcome outcome = s.CompleteIdent("VINx", HwB, SwB, "BMW-FAST", complete: false); // DIAGNOSEPROTOKOLL_LESEN failed
@@ -402,7 +415,7 @@ public class SessionTests
     public async Task LoadTune_InvalidLength_IsRejected_WithStatusMessage()
     {
         var s = Identified(HwA, SwA);
-        var result = await s.LoadFlashFile(new byte[0x1CFFF], fullBin: false, NoPromptExpected);
+        var result = await s.LoadFlashFile("file.bin", new byte[0x1CFFF], fullBin: false, NoPromptExpected);
         Assert.Equal(LoadOutcome.InvalidLength, result.Outcome);
         Assert.Equal("Invalid tune file length", result.Message);
         Assert.Null(s.OpenedFlash);
@@ -413,7 +426,7 @@ public class SessionTests
     public async Task LoadFullFlash_InvalidLength_IsRejected_WithStatusMessage()
     {
         var s = Identified(HwA, SwA);
-        var result = await s.LoadFlashFile(new byte[0x1D000], fullBin: true, NoPromptExpected);
+        var result = await s.LoadFlashFile("file.bin", new byte[0x1D000], fullBin: true, NoPromptExpected);
         Assert.Equal(LoadOutcome.InvalidLength, result.Outcome);
         Assert.Equal("Invalid flash file length", result.Message);
         Assert.Null(s.OpenedFlash);
@@ -423,7 +436,7 @@ public class SessionTests
     public async Task LoadMpc_InvalidLength_IsRejected_WithStatusMessage()
     {
         var s = Identified(HwA, SwA);
-        var result = await s.LoadMpcFile(new byte[0x6FFFF], NoPromptExpected);
+        var result = await s.LoadMpcFile("mpc.bin", new byte[0x6FFFF], NoPromptExpected);
         Assert.Equal(LoadOutcome.InvalidLength, result.Outcome);
         Assert.Equal("Invalid mpc file length", result.Message);
         Assert.Null(s.OpenedMpc);
@@ -433,7 +446,7 @@ public class SessionTests
     public async Task DecliningAMismatchWarning_ClearsEverything()
     {
         var s = Identified(HwA, SwA);
-        var result = await s.LoadFlashFile(TuneFor(SwB), fullBin: false, Answer(false));
+        var result = await s.LoadFlashFile("file.bin", TuneFor(SwA2), fullBin: false, Answer(false));
 
         Assert.Equal(LoadOutcome.Declined, result.Outcome);
         Assert.Null(s.OpenedFlash);
@@ -442,21 +455,32 @@ public class SessionTests
     }
 
     [Fact]
-    public async Task FullFlashForTheWrongHardware_AsksFirst_AndMismatchedMpcPairAsksAgain()
+    public async Task FullFlashForTheOtherVariant_IsRejectedWithoutAsking()
     {
         var s = Identified(HwA, SwA);
-        var (flash, mpc) = ProgramFor(HwB);
-        var asked = new List<string>();
-        await s.LoadFlashFile(flash, fullBin: true, Answer(true, asked));
-        Assert.Equal(new[] { FlashSession.ProgramMismatchPrompt }, asked);
+        var (flash, _) = ProgramFor(HwB, swRef: SwB);
+
+        var result = await s.LoadFlashFile("x.bin", flash, fullBin: true, NoPromptExpected);
+
+        Assert.Equal(LoadOutcome.WrongVariant, result.Outcome);
+        Assert.Equal("x.bin is an MS45.1 file but the DME is an MS45.0.", result.Message);
+        Assert.Null(s.OpenedFlash);
+    }
+
+    [Fact]
+    public async Task MismatchedMpcPair_AsksBeforeItCanBeFlashed()
+    {
+        var s = Identified(HwA, SwA);
+        var (flash, mpc) = ProgramFor(HwA);
+        await s.LoadFlashFile("file.bin", flash, fullBin: true, NoPromptExpected);
         Assert.False(s.CanFlashProgram); // no MPC yet
+        Assert.False(s.CanFlashTune);
 
         byte[] badMpc = (byte[])mpc.Clone();
         Put(badMpc, 0x100, "1000000001"); // not 500 below the flash
-        asked.Clear();
-        await s.LoadMpcFile(badMpc, Answer(true, asked));
+        var asked = new List<string>();
+        await s.LoadMpcFile("mpc.bin", badMpc, Answer(true, asked));
         Assert.Equal(new[] { FlashSession.PairMismatchPrompt }, asked);
-        Assert.True(s.CanFlashProgram);
     }
 
     // Bug 6: Flash Tune on a full binary writes the 0x40000 slice, so it gets the same tune-vs-DME check as a stand-alone tune
@@ -464,9 +488,9 @@ public class SessionTests
     public async Task FullBinaryWithATuneForAnotherDme_AsksBeforeItCanBeFlashed()
     {
         var s = Identified(HwA, SwA);
-        var (flash, mpc) = ProgramFor(HwA, swRef: SwB);
+        var (flash, mpc) = ProgramFor(HwA, swRef: SwA2);
         var asked = new List<string>();
-        await s.LoadFlashFile(flash, fullBin: true, Answer(true, asked));
+        await s.LoadFlashFile("file.bin", flash, fullBin: true, Answer(true, asked));
         Assert.Equal(new[] { FlashSession.TuneMismatchPrompt }, asked);
         Assert.True(s.FilesMatchCurrentIdentity());
     }
@@ -475,8 +499,8 @@ public class SessionTests
     public async Task FullBinaryWithATuneForAnotherDme_DecliningClearsEverything()
     {
         var s = Identified(HwA, SwA);
-        var (flash, _) = ProgramFor(HwA, swRef: SwB);
-        var result = await s.LoadFlashFile(flash, fullBin: true, Answer(false));
+        var (flash, _) = ProgramFor(HwA, swRef: SwA2);
+        var result = await s.LoadFlashFile("file.bin", flash, fullBin: true, Answer(false));
         Assert.Equal(LoadOutcome.Declined, result.Outcome);
         Assert.Null(s.OpenedFlash);
         Assert.False(s.CanFlashTune);
@@ -486,11 +510,148 @@ public class SessionTests
     public async Task CancellingTheFlashFileDialog_DisablesTuneFlash_AndDropsTheFlashFile()
     {
         var s = Identified(HwA, SwA);
-        await s.LoadFlashFile(TuneFor(SwA), fullBin: false, NoPromptExpected);
+        await s.LoadFlashFile("file.bin", TuneFor(SwA), fullBin: false, NoPromptExpected);
 
         s.CancelFlashFileLoad();
 
         Assert.Null(s.OpenedFlash);
         Assert.False(s.CanFlashTune);
+    }
+
+    // ---- .bin only, real MS45 images only ----
+
+    [Theory]
+    [InlineData("tune.ori")]
+    [InlineData("tune.bin.bak")]
+    [InlineData("tune")]
+    public async Task NonBinFile_IsRejected_AndDropsThePreviouslyLoadedFile(string name)
+    {
+        var s = Identified(HwA, SwA);
+        await s.LoadFlashFile("good.BIN", TuneFor(SwA), fullBin: false, NoPromptExpected);
+        Assert.True(s.CanFlashTune);
+
+        var result = await s.LoadFlashFile(name, TuneFor(SwA), fullBin: false, NoPromptExpected);
+
+        Assert.Equal(LoadOutcome.WrongFileType, result.Outcome);
+        Assert.Null(s.OpenedFlash);
+        Assert.False(s.CanFlashTune);
+        Assert.Null(s.FilesCheckedFor);
+    }
+
+    [Fact]
+    public async Task BlankImage_IsNotAnEcuFile()
+    {
+        var s = Identified(HwA, SwA);
+        byte[] blank = Enumerable.Repeat((byte)0xFF, 0x1D000).ToArray();
+
+        var result = await s.LoadFlashFile("blank.bin", blank, fullBin: false, NoPromptExpected);
+
+        Assert.Equal(LoadOutcome.NotAnEcuFile, result.Outcome);
+        Assert.Equal("blank.bin is not an MS45 tune: the file is blank.", result.Message);
+        Assert.Null(s.OpenedFlash);
+    }
+
+    [Fact]
+    public async Task TuneForTheOtherVariant_IsRejectedWithoutAsking()
+    {
+        var s = Identified(HwA, SwA);
+        var result = await s.LoadFlashFile("b.bin", TuneFor(SwB), fullBin: false, NoPromptExpected);
+        Assert.Equal(LoadOutcome.WrongVariant, result.Outcome);
+        Assert.False(s.CanFlashTune);
+    }
+
+    // ---- checksum gate ----
+
+    [Fact]
+    public async Task ValidTune_CanBeFlashed_AndNeedsNoFix()
+    {
+        var s = Identified(HwA, SwA);
+        await s.LoadFlashFile("t.bin", TuneFor(SwA), fullBin: false, NoPromptExpected);
+        Assert.True(s.CanFlashTune);
+        Assert.False(s.CanFixChecksums);
+    }
+
+    [Fact]
+    public async Task EditedTune_CannotBeFlashedUntilFixedAndReloaded()
+    {
+        var s = Identified(HwA, SwA);
+        string dir = Directory.CreateTempSubdirectory("ms45-gate-").FullName;
+        try
+        {
+            byte[] edited = TuneFor(SwA);
+            edited[0x4100] ^= 0xFF;
+            string input = Path.Combine(dir, "t.bin");
+            File.WriteAllBytes(input, edited);
+
+            await s.LoadFlashFile(input, edited, fullBin: false, NoPromptExpected);
+            Assert.False(s.CanFlashTune);
+            Assert.True(s.CanFixChecksums);
+
+            string output = ChecksumReport.FixedPath(input);
+            Assert.Equal(Path.Combine(dir, "t_fixed.bin"), output);
+            ChecksumReport.FixToFile(s.FlashFilePath, output);
+            await s.LoadFlashFile(output, File.ReadAllBytes(output), fullBin: false, NoPromptExpected);
+
+            Assert.Equal(output, s.FlashFilePath);
+            Assert.True(s.CanFlashTune);
+            Assert.False(s.CanFixChecksums);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public async Task ProgramEdit_BlocksFlashProgramButNotFlashTune_AndCanBeFixed()
+    {
+        var s = Identified(HwA, SwA);
+        var (flash, mpc) = ProgramFor(HwA);
+        flash[0x60400] ^= 0xFF;
+
+        await s.LoadFlashFile("f.bin", flash, fullBin: true, NoPromptExpected);
+        await s.LoadMpcFile("m.bin", mpc, NoPromptExpected);
+        Assert.False(s.CanFlashProgram);
+        Assert.True(s.CanFlashTune);
+        Assert.True(s.CanFixChecksums);
+
+        await s.LoadFlashFile("f_fixed.bin", ChecksumReport.Fix(flash, mpc).Fixed, fullBin: true, NoPromptExpected);
+        Assert.True(s.CanFlashProgram);
+        Assert.False(s.CanFixChecksums);
+    }
+
+    [Fact]
+    public async Task RomSumThatCannotBeFixed_LeavesBothButtonsOff_AndSaysWhy()
+    {
+        var s = Identified(HwA, SwA);
+        byte[] t = TuneFor(SwA);
+        SyntheticImage.WriteBE32(t, 0x5780, 0xDEADBEEF);
+
+        await s.LoadFlashFile("t.bin", t, fullBin: false, NoPromptExpected);
+
+        Assert.False(s.CanFlashTune);
+        Assert.False(s.CanFixChecksums);
+        Assert.Contains("ROM test sum", s.ChecksumFixError);
+    }
+
+    [Fact]
+    public async Task UnknownSoftwareVersion_WithValidCrcAndSignature_IsFlashable()
+    {
+        var s = Identified(HwA, "0044560BG20S");
+        await s.LoadFlashFile("t.bin", TuneFor("0044560BG20S"), fullBin: false, NoPromptExpected);
+        Assert.True(s.CanFlashTune);
+    }
+
+    [Fact]
+    public async Task ReIdentOfTheSameDme_KeepsTheChecksumGate()
+    {
+        var s = Identified(HwA, SwA);
+        byte[] edited = TuneFor(SwA);
+        edited[0x4100] ^= 0xFF;
+        await s.LoadFlashFile("t.bin", edited, fullBin: false, NoPromptExpected);
+
+        s.BeginIdent();
+        Assert.False(s.CanFixChecksums);
+        s.CompleteIdent("VIN1", HwA, SwA, "BMW-FAST", true);
+
+        Assert.False(s.CanFlashTune);
+        Assert.True(s.CanFixChecksums);
     }
 }

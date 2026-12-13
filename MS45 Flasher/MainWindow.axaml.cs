@@ -69,6 +69,53 @@ namespace MS45_Flasher
             await RunGuarded("Flash", Flashfull);
         }
 
+        private async void FixChecksums_Click(object sender, RoutedEventArgs e)
+        {
+            UpdateProgressBar(0);
+            await RunGuarded("Fix checksums", FixChecksumsAndReload, showActivity: false);
+        }
+
+        //Writes <name>_fixed.bin next to the loaded file and loads it in its place, through the same checks as Load File.
+        //No DME is involved; the MPC file is never changed.
+        private async Task FixChecksumsAndReload()
+        {
+            string input = Global.Session.FlashFilePath;
+            if (!Global.Session.CanFixChecksums || input == null)
+                return;
+            string mpcPath = Global.Session.MpcFilePath;
+            string output = ChecksumReport.FixedPath(input);
+            if (File.Exists(output) && !await Dialogs.ConfirmAsync(this, "Fix checksums",
+                    Path.GetFileName(output) + " already exists. Overwrite it?"))
+                return;
+
+            var (fix, _) = await Task.Run(() => ChecksumReport.FixToFile(input, output, mpcPath));
+            if (fix.Fixed == null)   //the file changed on disk since it was loaded
+            {
+                SetStatus("Checksums not fixed");
+                await Dialogs.ShowMessageAsync(this, "Fix checksums", fix.Format());
+                return;
+            }
+
+            LoadResult result = await Global.Session.LoadFlashFile(output, File.ReadAllBytes(output), FullBin_CheckBox.IsChecked == true,
+                question => Dialogs.ConfirmAsync(this, "Warning", question));
+            RefreshButtons();
+            if (result.Outcome != LoadOutcome.Loaded)
+            {
+                SetStatus("Saved " + Path.GetFileName(output) + ", but it was not loaded");
+                if (result.Message != null)
+                    await Dialogs.ShowMessageAsync(this, "Fix checksums", result.Message);
+                return;
+            }
+
+            ChecksumResult check = Global.Session.Checksums;
+            string changed = string.Join("\n", fix.Fixes.Where(f => f.Changed).Select(f => "  " + f.Name + " at 0x" + f.Offset.ToString("X")));
+            SetStatus(check.AllOk
+                ? "Fixed checksums saved to " + Path.GetFileName(output) + " and loaded" + (Global.Session.CanFlashTune ? " -- ready to flash" : "")
+                : "Saved and loaded " + Path.GetFileName(output) + ", but the checksums are still wrong");
+            await Dialogs.ShowMessageAsync(this, "Fix checksums",
+                "Saved " + output + "\n\nCorrected:\n" + changed + (check.AllOk ? "" : "\n\n" + check.Format()));
+        }
+
         //True while an operation (ident, read, load, flash) is running. EdiabasLib shares ONE static serial port between all
         //EdiabasNet instances and closing any of them closes it, so a second operation started mid-flash would cut the
         //connection after the erase. While busy every control is disabled and every handler refuses to start.
@@ -218,6 +265,7 @@ namespace MS45_Flasher
             LoadFile2.IsEnabled = idle && session.CanLoad && FullBin_CheckBox.IsChecked == true;
             FlashDME.IsEnabled = idle && session.CanFlashTune;
             FlashProgram.IsEnabled = idle && session.CanFlashProgram;
+            FixChecksums.IsEnabled = idle && session.CanFixChecksums;
         }
 
         //Last line of defence: files are only match-checked when loaded, so refuse to flash if the DME has changed since
@@ -239,9 +287,9 @@ namespace MS45_Flasher
                 return;
             }
 
-            LoadResult result = await Global.Session.LoadFlashFile(File.ReadAllBytes(fileName), FullBin_CheckBox.IsChecked == true,
+            LoadResult result = await Global.Session.LoadFlashFile(fileName, File.ReadAllBytes(fileName), FullBin_CheckBox.IsChecked == true,
                 question => Dialogs.ConfirmAsync(this, "Warning", question));
-            ShowLoadResult(result, fileName);
+            await ShowLoadResult(result, fileName);
         }
 
         private async Task LoadFile_2()
@@ -250,18 +298,37 @@ namespace MS45_Flasher
             if (fileName == null) //Cancelled -- previously this could crash with no MPC loaded
                 return;
 
-            LoadResult result = await Global.Session.LoadMpcFile(File.ReadAllBytes(fileName),
+            LoadResult result = await Global.Session.LoadMpcFile(fileName, File.ReadAllBytes(fileName),
                 question => Dialogs.ConfirmAsync(this, "Warning", question));
-            ShowLoadResult(result, fileName);
+            await ShowLoadResult(result, fileName);
         }
 
-        private void ShowLoadResult(LoadResult result, string fileName)
+        private async Task ShowLoadResult(LoadResult result, string fileName)
         {
             RefreshButtons();
-            if (result.Outcome == LoadOutcome.InvalidLength)
+            if (result.Outcome == LoadOutcome.Declined)
+                return;
+            if (result.Outcome != LoadOutcome.Loaded)
+            {
                 SetStatus(result.Message);
-            else if (result.Outcome == LoadOutcome.Loaded)
-                SetStatus("Loaded " + Path.GetFileName(fileName));
+                if (result.Outcome != LoadOutcome.InvalidLength)
+                    await Dialogs.ShowMessageAsync(this, "Error", result.Message);
+                return;
+            }
+
+            string loaded = "Loaded " + Path.GetFileName(fileName);
+            ChecksumResult check = Global.Session.Checksums;
+            if (check == null)   //MPC file only: nothing to check until the flash file is loaded
+                SetStatus(loaded);
+            else if (check.AllOk)
+                SetStatus(loaded + " -- checksums OK");
+            else
+            {
+                SetStatus(loaded + (Global.Session.CanFixChecksums
+                    ? " -- checksums wrong, press Fix Checksums"
+                    : " -- checksums wrong and can't be fixed: " + Global.Session.ChecksumFixError));
+                await Dialogs.ShowMessageAsync(this, "Checksums", check.Format());
+            }
         }
 
         //All three post at the same priority, so they apply in the order they were called
@@ -389,7 +456,7 @@ namespace MS45_Flasher
             {
                 string fileName = await Dialogs.SaveFileAsync(this, directory, suggestedName, Dialogs.BinaryFileTypes);
                 if (fileName != null)
-                    File.WriteAllBytes(fileName, data);
+                    File.WriteAllBytes(FileRules.BinSavePath(fileName, File.Exists), data);
             }
             catch (Exception ex)
             {

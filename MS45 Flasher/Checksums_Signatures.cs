@@ -218,6 +218,59 @@ namespace MS45_Flasher
         }
 
 
+        //"ROM test sum" in the tune (parameter) block: a 64-bit sum of the big-endian 32-bit words at tune offsets 0x240-0x7C7,
+        //seeded with 0x0123456789ABCDEF, stored big-endian (high word first). Algorithm from the MS4X wiki. It lies inside
+        //the data CRC segment, so it must be corrected BEFORE CorrectParameterChecksums. The flash flows don't correct it.
+        //Where it is stored depends on the software version, so it is only checked or written for the versions below. Each
+        //offset was found in every stock dump of that version in Resources/ (the computed sum occurs exactly once in the tune).
+        //The two oldest versions seen (0044560BG20S, 0044570LG23S) don't store it there, so they are not supported.
+        internal const int RomTestSumStart = 0x240;
+        internal const int RomTestSumEnd = 0x7C8;   //exclusive
+        internal const ulong RomTestSumSeed = 0x0123456789ABCDEF;
+
+        internal static readonly IReadOnlyDictionary<string, int> RomTestSumOffsets = new Dictionary<string, int>
+        {
+            ["0044560BL00S"] = 0x587C,
+            ["0044560BL30S"] = 0x589C,
+            ["0044560BM00S"] = 0x5780,
+            ["0044560BN00S"] = 0x57AC,
+            ["0044560BO00S"] = 0x5820,
+            ["0044570LM00S"] = 0x5714,
+            ["0044570LN00S"] = 0x5740,
+            ["0044570LO00S"] = 0x57DC,
+        };
+
+        //Software version key: the 12 ASCII characters at tune offset 0x10 (e.g. "0044560BO00S")
+        internal static string SoftwareVersion(byte[] tune) =>
+            tune == null || tune.Length < 0x1C ? "" : Encoding.ASCII.GetString(tune, 0x10, 12);
+
+        //Offset of the stored ROM test sum, or null when this software version isn't in the table
+        internal static int? RomTestSumOffset(byte[] tune) =>
+            RomTestSumOffsets.TryGetValue(SoftwareVersion(tune), out int offset) ? offset : null;
+
+        internal static ulong ComputeRomTestSum(byte[] tune)
+        {
+            ulong sum = RomTestSumSeed;
+            for (int o = RomTestSumStart; o < RomTestSumEnd; o += 4)
+                sum += ReadBE32(tune, o);
+            return sum;
+        }
+
+        internal static ulong ReadRomTestSum(byte[] tune, int offset) =>
+            (ulong)ReadBE32(tune, offset) << 32 | ReadBE32(tune, offset + 4);
+
+        //Writes the ROM test sum when the software version is known; otherwise leaves the image unchanged
+        public byte[] CorrectRomTestSum(byte[] tune)
+        {
+            int? offset = RomTestSumOffset(tune);
+            if (offset == null)
+                return tune;
+            ulong sum = ComputeRomTestSum(tune);
+            for (int i = 0; i < 8; ++i)
+                tune[offset.Value + i] = (byte)(sum >> (56 - 8 * i));
+            return tune;
+        }
+
         //Layout validation. The checksum and signature code takes segment tables (counts, addresses, lengths) from the file itself,
         //so a corrupt or wrong file can point anywhere. These checks must pass BEFORE anything is erased.
         //Each returns null if the layout is usable, otherwise a short description of the problem.

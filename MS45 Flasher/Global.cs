@@ -19,8 +19,8 @@ namespace MS45_Flasher
         public static string ecuPath = SgbdLocator.ResolveEcuPath(ExpandHome(ConfigurationManager.AppSettings["ecuPath"]));
         public static string Port = ConfigurationManager.AppSettings["Port"];
         //I'd also like to add the ability to use a bluetooth interface
-        public static byte[] openedFlash { get => Session.OpenedFlash; set => Session.OpenedFlash = value; }
-        public static byte[] openedMPC { get => Session.OpenedMpc; set => Session.OpenedMpc = value; }
+        public static byte[] openedFlash => Session.OpenedFlash;
+        public static byte[] openedMPC => Session.OpenedMpc;
         //Identity of the DME that openedFlash/openedMPC were match-checked against when loaded (null = nothing loaded).
         public static string filesCheckedFor { get => Session.FilesCheckedFor; set => Session.FilesCheckedFor = value; }
 

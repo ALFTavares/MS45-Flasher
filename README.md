@@ -1,5 +1,5 @@
 # MS45 Flasher
-Tool to read and flash the MS45 DME. Can read/write full and partial binaries from the MS45.0 and MS45.1. It will automatically correct checksums and sign files that are flashed to the DME.
+Tool to read and flash the MS45 DME. Can read/write full and partial binaries from the MS45.0 and MS45.1. It will automatically correct checksums and sign files that are flashed to the DME. A loaded file can only be flashed once its checksums are right; "Fix Checksums" corrects them in a copy (see [docs/checksums.md](docs/checksums.md)). Only `.bin` files are loaded and saved.
 
 
 ### Prerequisites
@@ -68,6 +68,7 @@ It is *highly recommended* you make a full backup before you flash your DME
 To flash a tune: 
 * Click "Load File"
 * Open the tune you'd like to flash
+* If the status says the checksums are wrong, click "Fix Checksums". It saves `<name>_fixed.bin` and loads it
 * Click "Flash Tune". 
 
 If successful, your DME should reboot and the application status should reflect "Flash Successful"
@@ -76,6 +77,7 @@ To flash a full binary:
 * Check the "Full Binary" checkbox
 * Click "Load File" and open the file that contains the external flash you'd like to use
 * Click "Load File 2 (MPC)" and open the file that contains the mpc flash you'd like to use
+* If the status says the checksums are wrong, click "Fix Checksums"
 * Click "Flash Program"
 * **NOTE**: If the files do not match, you can render your DME unbootable. The application does do some basic checking, but it may not be fool proof
 
