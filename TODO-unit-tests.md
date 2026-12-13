@@ -169,6 +169,22 @@ Before writing these tests, extract the identity and loaded-file state from `Mai
 90. [x] After a successful ident, a second ident in which `DIAGNOSEPROTOKOLL_LESEN` fails (the early-return path) disables Read, Load and both Flash actions. It must not leave the old identity on screen with new values in `Global`.
 91. [x] After a successful MS45.1 ident, identifying an unsupported HW ref (e.g. an MS43 ref) disables Read, Load and both Flash actions.
 
+## Phase 14: ROM test sum and offline Validate / Fix checksums (`ChecksumReport`)
+
+92. [x] ROM test sum calculation: seed only for a zero window, carry into the high word, bytes outside 0x240–0x7C7 ignored, written big-endian at the version's offset and nowhere else, unknown version left unchanged, offset table pinned.
+93. [x] **Golden:** every entry in the ROM test sum offset table has a stock file in `Resources/` whose stored sum matches, and correction leaves every stock file unchanged. **Result:** all 8 versions confirmed, on 103 tune images. `0044560BG20S` and `0044570LG23S` don't store the sum there and aren't in the table.
+94. [x] Validate: a synthetic valid tune is all OK. An edit outside the ROM window fails only the CRC and the signature; an edit inside it fails all three. An unknown version shows the ROM sum as not checked. A table offset that doesn't hold a sum, or an invalid layout, fails, and Fix refuses.
+95. [x] Fix: every check is OK afterwards, only the edit and the checksum fields differ, the input is untouched, and a second Fix changes nothing. For a full flash it gives the same tune bytes as fixing the tune file. A program edit is restored and the MPC isn't touched. A mismatched flash/MPC pair is refused, and without an MPC the program checks aren't run.
+96. [x] `FixToFile` writes the fixed file through a temporary file, checks it again, never overwrites the input, and writes nothing when Fix refuses.
+97. [x] **Golden:** every stock tune image validates with no failures, and every matched flash + MPC pair validates all OK with nothing for Fix to change.
+
+## Phase 15: Checksum gate on Load File
+
+98. [x] `.bin` only: `FileRules.IsBinFile`, `BinSavePath`, and a non-`.bin` load is rejected and drops the previously loaded file.
+99. [x] `ValidateEcuImage`: valid synthetic images pass; blank, bad software or hardware reference, bad layout, bad program number and mixed variants are rejected with the reason. **Golden:** every file in `Resources/` passes.
+100. [x] A file for the other variant than the identified DME is rejected without a prompt (this replaced the "program does not match DME hardware" prompt).
+101. [x] Gate: wrong checksums disable flashing and enable Fix; Fix then reload enables flashing; an unfixable ROM sum leaves both off; an unknown software version with a valid CRC and signature is flashable; re-ident keeps the state.
+
 ## Still needs real hardware (not unit-testable)
 
 These items stay as manual checks. Tests above don't replace them:

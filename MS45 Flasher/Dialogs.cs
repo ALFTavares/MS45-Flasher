@@ -12,9 +12,7 @@ namespace MS45_Flasher
     {
         public static readonly FilePickerFileType[] BinaryFileTypes =
         {
-            new FilePickerFileType("Binary") { Patterns = new[] { "*.bin" } },
-            new FilePickerFileType("Original File") { Patterns = new[] { "*.ori" } },
-            new FilePickerFileType("All Files") { Patterns = new[] { "*" } },
+            new FilePickerFileType("Binary") { Patterns = new[] { "*.bin", "*.BIN" } },
         };
 
         public static readonly FilePickerFileType[] SgbdFileTypes =

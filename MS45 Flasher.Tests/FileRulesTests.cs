@@ -106,4 +106,23 @@ public class FileRulesTests
         Assert.Equal(image[..FlashLayout.ParameterLength], payload);
         Assert.DoesNotContain(sent, p => p.Address >= FlashLayout.ParameterFlashStart + FlashLayout.ParameterLength);
     }
+
+    [Theory]
+    [InlineData("a.bin", true)]
+    [InlineData("a.BIN", true)]
+    [InlineData("a.Bin", true)]
+    [InlineData("a.ori", false)]
+    [InlineData("a.hex", false)]
+    [InlineData("a.bin.bak", false)]
+    [InlineData("bin", false)]
+    [InlineData(null, false)]
+    public void IsBinFile(string? path, bool expected) => Assert.Equal(expected, FileRules.IsBinFile(path));
+
+    [Fact]
+    public void BinSavePath_AlwaysEndsInBin_AndNeverReplacesAFileTheDialogDidNotAskAbout()
+    {
+        Assert.Equal("read.bin", FileRules.BinSavePath("read.bin", _ => true));
+        Assert.Equal("read.ori.bin", FileRules.BinSavePath("read.ori", _ => false));
+        Assert.Equal("read_1.bin", FileRules.BinSavePath("read", p => p == "read.bin"));
+    }
 }

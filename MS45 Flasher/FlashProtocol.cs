@@ -48,6 +48,22 @@ namespace MS45_Flasher
     //Length and slicing rules for loaded files
     internal static class FileRules
     {
+        //The tool only reads and writes .bin DME images (the SGBD .prg is not one)
+        internal static bool IsBinFile(string path) =>
+            path != null && System.IO.Path.GetExtension(path).Equals(".bin", System.StringComparison.OrdinalIgnoreCase);
+
+        //Where to save a DME image the user named `path`: ".bin" is appended rather than refusing, so a read is never
+        //lost. The save dialog only asked about overwriting `path`, so an appended name never replaces an existing file.
+        internal static string BinSavePath(string path, System.Func<string, bool> exists)
+        {
+            if (IsBinFile(path))
+                return path;
+            string result = path + ".bin";
+            for (int i = 1; exists(result); i++)
+                result = path + "_" + i + ".bin";
+            return result;
+        }
+
         internal static bool IsValidTuneLength(int length) => length >= FlashLayout.TuneMinLength && length <= FlashLayout.TuneMaxLength;
         internal static bool IsValidFullFlashLength(int length) => length == FlashLayout.FullFlashLength;
         internal static bool IsValidMpcLength(int length) => length == FlashLayout.MpcLength;
